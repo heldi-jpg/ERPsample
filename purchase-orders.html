@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pesanan Pembelian · Nusantara ERP</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230a6ed1'/><text x='16' y='22' font-size='17' font-family='sans-serif' font-weight='700' fill='white' text-anchor='middle'>N</text></svg>">
+<link rel="stylesheet" href="assets/css/erp.css">
+</head>
+<body data-page="purchase-orders">
+
+<div class="page">
+  <nav class="breadcrumb" aria-label="Remah roti">
+    <a href="index.html">Beranda</a><span class="sep">/</span>
+    <span>Pengadaan &amp; Logistik</span><span class="sep">/</span>
+    <span>Pesanan Pembelian</span>
+  </nav>
+
+  <div class="page__head">
+    <div>
+      <h1 class="page__title">Pesanan Pembelian</h1>
+      <p class="page__desc">Pantau komitmen pengadaan, konfirmasi pemasok, dan jadwal penerimaan barang.</p>
+    </div>
+    <div class="page__actions">
+      <button class="btn" type="button" data-demo>Unduh laporan</button>
+      <button class="btn btn--primary" type="button" data-demo>Buat permintaan</button>
+    </div>
+  </div>
+
+  <div class="grid grid--kpi" id="kpis" style="margin-bottom:20px"></div>
+  <div id="list"></div>
+</div>
+
+<script src="assets/js/data.js"></script>
+<script src="assets/js/app.js"></script>
+<script>
+ERP.pages = ERP.pages || {};
+ERP.pages["purchase-orders"] = function () {
+  var fmt = ERP.fmt, rows = ERP.purchaseOrders;
+
+  var total    = rows.reduce(function (s, o) { return s + o.value; }, 0);
+  var pending  = rows.filter(function (o) { return o.status === "Persetujuan"; });
+  var received = rows.filter(function (o) { return o.status === "Diterima"; });
+  var suppliers = new Set(rows.map(function (o) { return o.supplier; })).size;
+
+  var kpis = [
+    { label: "Nilai pengadaan", value: fmt.idrShort(total), foot: rows.length + " dokumen" },
+    { label: "Menunggu persetujuan", value: String(pending.length), foot: fmt.idrShort(pending.reduce(function (s, o) { return s + o.value; }, 0)) + " tertahan" },
+    { label: "Sudah diterima penuh", value: fmt.pct((received.length / rows.length) * 100, 0), foot: received.length + " dari " + rows.length + " dokumen" },
+    { label: "Pemasok aktif", value: String(suppliers), foot: "periode berjalan" }
+  ];
+  ERP.$("#kpis").innerHTML = kpis.map(function (k) {
+    return '<div class="kpi"><div class="kpi__label">' + k.label + '</div>' +
+      '<div class="kpi__value">' + k.value + '</div>' +
+      '<div class="kpi__note">' + k.foot + '</div></div>';
+  }).join("");
+
+  function detail(o) {
+    var steps = [
+      { t: "Permintaan pembelian", m: "Disetujui " + fmt.date(o.date), done: true },
+      { t: "Persetujuan anggaran", m: o.status === "Persetujuan" ? "Menunggu keputusan manajemen" : "Disetujui", done: o.status !== "Persetujuan" },
+      { t: "Konfirmasi pemasok",   m: o.progress > 0 ? "Dikonfirmasi " + ERP.esc(o.supplier) : "Belum dikonfirmasi", done: o.progress > 0 },
+      { t: "Penerimaan barang",    m: o.status === "Diterima" ? "Diposting lengkap" : "Perkiraan " + fmt.date(o.eta), done: o.status === "Diterima" },
+      { t: "Verifikasi faktur",    m: o.status === "Diterima" ? "Siap dibayar" : "Menunggu penerimaan", done: o.status === "Diterima" }
+    ];
+
+    return {
+      eyebrow: "Pesanan pembelian",
+      title: o.id,
+      sub: ERP.esc(o.supplier) + " · " + ERP.badge(o.status),
+      body:
+        '<dl class="deflist">' +
+          "<dt>Pemasok</dt><dd>" + ERP.esc(o.supplier) + "</dd>" +
+          "<dt>Kategori</dt><dd>" + ERP.esc(o.category) + "</dd>" +
+          "<dt>Tanggal dokumen</dt><dd>" + fmt.date(o.date) + "</dd>" +
+          "<dt>Perkiraan tiba</dt><dd>" + fmt.date(o.eta) + "</dd>" +
+          "<dt>Pembeli</dt><dd>" + ERP.esc(o.buyer) + "</dd>" +
+          "<dt>Nilai pesanan</dt><dd>" + fmt.idr(o.value) + "</dd>" +
+        "</dl>" +
+        '<div class="subhead">Penerimaan</div>' +
+        '<div class="u-flex" style="gap:12px">' + ERP.bar(o.progress, o.progress >= 100 ? "good" : null) +
+          '<span class="u-num" style="font-weight:700">' + o.progress + "%</span></div>" +
+        '<div class="subhead">Alur dokumen</div>' +
+        '<ul class="timeline">' + steps.map(function (s, i) {
+          var cls = s.done ? "is-done" : (i > 0 && steps[i - 1].done ? "is-current" : "");
+          return '<li class="' + cls + '"><div class="timeline__title">' + s.t + '</div>' +
+                 '<div class="timeline__meta">' + s.m + "</div></li>";
+        }).join("") + "</ul>"
+    };
+  }
+
+  new ERP.ListView("#list", {
+    rows: rows,
+    unit: "pesanan",
+    pageSize: 10,
+    defaultSort: "date",
+    defaultDir: "desc",
+    searchPlaceholder: "Cari dokumen atau pemasok…",
+    searchKeys: ["id", "supplier", "category", "buyer", "status"],
+    filters: [
+      { label: "Semua", value: "all" },
+      { label: "Butuh persetujuan", value: "appr", test: function (o) { return o.status === "Persetujuan"; } },
+      { label: "Menunggu", value: "wait", test: function (o) { return o.status === "Menunggu"; } },
+      { label: "Dikonfirmasi", value: "conf", test: function (o) { return o.status === "Dikonfirmasi"; } },
+      { label: "Diterima", value: "recv", test: function (o) { return o.status === "Diterima"; } }
+    ],
+    columns: [
+      { label: "Dokumen", key: "id", render: function (o) { return '<span class="id">' + o.id + "</span>"; } },
+      { label: "Pemasok", key: "supplier", render: function (o) {
+          return '<div class="strong">' + ERP.esc(o.supplier) + "</div>" +
+                 '<div class="muted" style="font-size:12px">Pembeli: ' + ERP.esc(o.buyer) + "</div>"; } },
+      { label: "Kategori", key: "category" },
+      { label: "Tgl dokumen", key: "date", render: function (o) { return fmt.date(o.date); } },
+      { label: "Perkiraan tiba", key: "eta", render: function (o) { return fmt.date(o.eta); } },
+      { label: "Status", key: "status", render: function (o) { return ERP.badge(o.status); } },
+      { label: "Penerimaan", key: "progress", align: "right", render: function (o) {
+          return '<div class="stockcell">' + ERP.bar(o.progress, o.progress >= 100 ? "good" : null) +
+                 '<span class="u-num">' + o.progress + "%</span></div>"; } },
+      { label: "Nilai", key: "value", align: "right", render: function (o) {
+          return '<span class="strong">' + fmt.idrShort(o.value) + "</span>"; } }
+    ],
+    detail: detail
+  });
+
+  ERP.$$("[data-demo]").forEach(function (b) {
+    b.addEventListener("click", function () { ERP.toast("Fitur ini belum aktif pada data contoh."); });
+  });
+};
+</script>
+</body>
+</html>

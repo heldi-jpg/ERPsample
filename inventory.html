@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Persediaan · Nusantara ERP</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230a6ed1'/><text x='16' y='22' font-size='17' font-family='sans-serif' font-weight='700' fill='white' text-anchor='middle'>N</text></svg>">
+<link rel="stylesheet" href="assets/css/erp.css">
+</head>
+<body data-page="inventory">
+
+<div class="page">
+  <nav class="breadcrumb" aria-label="Remah roti">
+    <a href="index.html">Beranda</a><span class="sep">/</span>
+    <span>Pengadaan &amp; Logistik</span><span class="sep">/</span>
+    <span>Persediaan</span>
+  </nav>
+
+  <div class="page__head">
+    <div>
+      <h1 class="page__title">Persediaan</h1>
+      <p class="page__desc">Posisi stok material terhadap titik pemesanan ulang di seluruh pabrik.</p>
+    </div>
+    <div class="page__actions">
+      <button class="btn" type="button" data-demo>Jalankan MRP</button>
+      <button class="btn btn--primary" type="button" data-demo>Usulkan pembelian</button>
+    </div>
+  </div>
+
+  <div class="grid grid--kpi" id="kpis" style="margin-bottom:20px"></div>
+
+  <div class="grid grid--split" style="margin-bottom:20px">
+    <div class="card">
+      <div class="card__head">
+        <div>
+          <h3 class="card__title">Material di bawah titik pemesanan</h3>
+          <p class="card__sub">Perlu tindakan pengadaan segera</p>
+        </div>
+      </div>
+      <div class="card__body"><ul class="stacklist" id="low-stock"></ul></div>
+    </div>
+    <div class="card">
+      <div class="card__head">
+        <h3 class="card__title">Nilai persediaan per kelompok</h3>
+      </div>
+      <div class="card__body" id="chart-group"></div>
+    </div>
+  </div>
+
+  <div id="list"></div>
+</div>
+
+<script src="assets/js/data.js"></script>
+<script src="assets/js/app.js"></script>
+<script>
+ERP.pages = ERP.pages || {};
+ERP.pages.inventory = function () {
+  var fmt = ERP.fmt, rows = ERP.inventory;
+
+  var totalValue = rows.reduce(function (s, m) { return s + m.value; }, 0);
+  var low  = rows.filter(function (m) { return m.stock < m.reorder; });
+  var slow = rows.filter(function (m) { return m.movement === "Lambat"; });
+
+  var kpis = [
+    { label: "Nilai persediaan", value: fmt.idrShort(totalValue), foot: rows.length + " material" },
+    { label: "Di bawah titik pesan", value: String(low.length), foot: "perlu pengadaan" },
+    { label: "Perputaran lambat", value: String(slow.length), foot: fmt.idrShort(slow.reduce(function (s, m) { return s + m.value; }, 0)) + " terikat" },
+    { label: "Cakupan rata-rata", value: "31", unit: "hari", foot: "berdasarkan pemakaian 90 hari" }
+  ];
+  ERP.$("#kpis").innerHTML = kpis.map(function (k) {
+    return '<div class="kpi"><div class="kpi__label">' + k.label + '</div>' +
+      '<div class="kpi__value">' + k.value + (k.unit ? '<span class="kpi__unit">' + k.unit + '</span>' : '') + '</div>' +
+      '<div class="kpi__note">' + k.foot + '</div></div>';
+  }).join("");
+
+  /* Daftar kritis */
+  ERP.$("#low-stock").innerHTML = low.sort(function (a, b) {
+    return a.stock / a.reorder - b.stock / b.reorder;
+  }).map(function (m) {
+    var pct = (m.stock / m.reorder) * 100;
+    return '<li><div class="stacklist__main">' +
+      '<div class="stacklist__title">' + ERP.esc(m.material + " — " + m.desc) + "</div>" +
+      '<div class="stacklist__meta">' + ERP.esc(m.plant) + " · stok " + fmt.num(m.stock) + " " + m.uom +
+        " dari " + fmt.num(m.reorder) + " " + m.uom + "</div>" +
+      '<div style="margin-top:7px">' + ERP.bar(pct, pct < 60 ? "bad" : "warn") + "</div>" +
+      '</div><span class="stacklist__value">' + fmt.pct(pct, 0) + "</span></li>";
+  }).join("");
+
+  /* Komposisi nilai per kelompok */
+  var byGroup = {};
+  rows.forEach(function (m) { byGroup[m.group] = (byGroup[m.group] || 0) + m.value; });
+  var groups = Object.keys(byGroup).map(function (g) { return { label: g, value: byGroup[g] }; })
+                     .sort(function (a, b) { return b.value - a.value; });
+  ERP.$("#chart-group").innerHTML = ERP.charts.donut(groups, "Total", fmt.idrShort(totalValue).replace("Rp ", ""));
+
+  function detail(m) {
+    var pct = (m.stock / m.reorder) * 100;
+    return {
+      eyebrow: "Master material",
+      title: m.material,
+      sub: ERP.esc(m.desc) + " · " + ERP.badge(m.movement),
+      body:
+        '<dl class="deflist">' +
+          "<dt>Deskripsi</dt><dd>" + ERP.esc(m.desc) + "</dd>" +
+          "<dt>Kelompok</dt><dd>" + ERP.esc(m.group) + "</dd>" +
+          "<dt>Pabrik</dt><dd>" + ERP.esc(m.plant) + "</dd>" +
+          "<dt>Satuan</dt><dd>" + ERP.esc(m.uom) + "</dd>" +
+          "<dt>Stok tersedia</dt><dd>" + fmt.num(m.stock) + " " + m.uom + "</dd>" +
+          "<dt>Titik pesan ulang</dt><dd>" + fmt.num(m.reorder) + " " + m.uom + "</dd>" +
+          "<dt>Nilai persediaan</dt><dd>" + fmt.idr(m.value) + "</dd>" +
+        "</dl>" +
+        '<div class="subhead">Posisi terhadap titik pemesanan</div>' +
+        '<div class="u-flex" style="gap:12px">' + ERP.bar(pct, pct < 100 ? (pct < 60 ? "bad" : "warn") : "good") +
+          '<span class="u-num" style="font-weight:700">' + fmt.pct(pct, 0) + "</span></div>" +
+        '<p class="u-muted" style="margin-top:10px;font-size:13px">' +
+          (m.stock < m.reorder
+            ? "Stok berada di bawah titik pemesanan. Usulan pengadaan sebesar " +
+              fmt.num(m.reorder * 2 - m.stock) + " " + m.uom + " akan dibuat pada proses MRP berikutnya."
+            : "Stok berada pada tingkat aman. Tidak ada usulan pengadaan otomatis.") +
+        "</p>" +
+        '<div class="subhead">Pergerakan 4 minggu terakhir</div>' +
+        ERP.charts.lineArea(["M-4", "M-3", "M-2", "M-1", "Kini"],
+          [m.stock * 1.28, m.stock * 1.12, m.stock * 1.05, m.stock * 0.96, m.stock].map(Math.round), m.uom)
+    };
+  }
+
+  new ERP.ListView("#list", {
+    rows: rows,
+    unit: "material",
+    pageSize: 10,
+    defaultSort: "value",
+    defaultDir: "desc",
+    searchPlaceholder: "Cari material atau deskripsi…",
+    searchKeys: ["material", "desc", "group", "plant", "movement"],
+    filters: [
+      { label: "Semua", value: "all" },
+      { label: "Di bawah ROP", value: "low", test: function (m) { return m.stock < m.reorder; } },
+      { label: "Barang jadi", value: "fg", test: function (m) { return m.group === "Barang Jadi"; } },
+      { label: "Bahan baku", value: "rm", test: function (m) { return m.group === "Bahan Baku"; } },
+      { label: "Perputaran lambat", value: "slow", test: function (m) { return m.movement === "Lambat"; } }
+    ],
+    columns: [
+      { label: "Material", key: "material", render: function (m) { return '<span class="id">' + m.material + "</span>"; } },
+      { label: "Deskripsi", key: "desc", render: function (m) {
+          return '<div class="strong">' + ERP.esc(m.desc) + "</div>" +
+                 '<div class="muted" style="font-size:12px">' + ERP.esc(m.group) + "</div>"; } },
+      { label: "Pabrik", key: "plant" },
+      { label: "Perputaran", key: "movement", render: function (m) { return ERP.badge(m.movement); } },
+      { label: "Stok", key: "stock", align: "right", render: function (m) {
+          var pct = (m.stock / m.reorder) * 100;
+          return '<div class="stockcell">' + ERP.bar(pct, pct < 100 ? (pct < 60 ? "bad" : "warn") : "good") +
+                 '<span class="u-num strong">' + fmt.num(m.stock) + " " + m.uom + "</span></div>"; } },
+      { label: "Titik pesan", key: "reorder", align: "right", render: function (m) {
+          return '<span class="muted u-num">' + fmt.num(m.reorder) + " " + m.uom + "</span>"; } },
+      { label: "Nilai", key: "value", align: "right", render: function (m) {
+          return '<span class="strong">' + fmt.idrShort(m.value) + "</span>"; } }
+    ],
+    detail: detail
+  });
+
+  ERP.$$("[data-demo]").forEach(function (b) {
+    b.addEventListener("click", function () { ERP.toast("Fitur ini belum aktif pada data contoh."); });
+  });
+};
+</script>
+</body>
+</html>

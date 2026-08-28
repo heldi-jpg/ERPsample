@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beranda · Nusantara ERP</title>
+<meta name="description" content="Contoh antarmuka ERP dengan nuansa clean dan biru muda.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230a6ed1'/><text x='16' y='22' font-size='17' font-family='sans-serif' font-weight='700' fill='white' text-anchor='middle'>N</text></svg>">
+<link rel="stylesheet" href="assets/css/erp.css">
+</head>
+<body data-page="home">
+
+<div class="page">
+  <div class="page__head">
+    <div>
+      <h1 class="page__title" id="greeting">Selamat datang</h1>
+      <p class="page__desc">Ringkasan operasional lintas modul untuk periode berjalan. Semua angka pada halaman ini merupakan data contoh.</p>
+    </div>
+    <div class="page__actions">
+      <button class="btn" type="button" data-demo>Sesuaikan beranda</button>
+      <a class="btn btn--primary" href="sales-orders.html">Buat pesanan penjualan</a>
+    </div>
+  </div>
+
+  <div class="grid grid--kpi" id="kpis"></div>
+
+  <section class="section">
+    <div class="section__head">
+      <h2 class="section__title">Aplikasi</h2>
+      <span class="section__hint">Ditampilkan sesuai peran: Sales &amp; Distribution Manager</span>
+    </div>
+    <div class="grid grid--tiles" id="tiles"></div>
+  </section>
+
+  <section class="section">
+    <div class="grid grid--split">
+     <div class="grid" style="align-content:start">
+      <div class="card">
+        <div class="card__head">
+          <div>
+            <h3 class="card__title">Pendapatan dan biaya</h3>
+            <p class="card__sub">Tujuh bulan terakhir · miliar IDR</p>
+          </div>
+          <div class="u-flex" style="gap:14px">
+            <span class="u-flex" style="gap:6px;font-size:12.5px;color:var(--ink-50)"><span style="width:10px;height:10px;border-radius:3px;background:var(--brand-70)"></span>Pendapatan</span>
+            <span class="u-flex" style="gap:6px;font-size:12.5px;color:var(--ink-50)"><span style="width:10px;height:10px;border-radius:3px;background:var(--brand-30)"></span>Biaya</span>
+          </div>
+        </div>
+        <div class="card__body" id="chart-revenue"></div>
+        <div class="card__foot">
+          <span>Marjin kotor bulan berjalan <strong id="margin-now"></strong></span>
+          <a href="finance.html">Lihat detail keuangan →</a>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card__head">
+          <div>
+            <h3 class="card__title">Pesanan terbaru</h3>
+            <p class="card__sub">Lima dokumen penjualan terakhir</p>
+          </div>
+          <a class="btn btn--sm btn--ghost" href="sales-orders.html">Buka daftar</a>
+        </div>
+        <div class="card__body"><ul class="stacklist" id="recent-orders"></ul></div>
+      </div>
+     </div>
+
+      <div class="grid" style="align-content:start">
+        <div class="card">
+          <div class="card__head">
+            <div>
+              <h3 class="card__title">Menunggu persetujuan</h3>
+              <p class="card__sub" id="approval-sub"></p>
+            </div>
+            <button class="btn btn--sm btn--ghost" type="button" data-demo>Lihat semua</button>
+          </div>
+          <div class="card__body"><ul class="stacklist" id="approvals"></ul></div>
+        </div>
+
+        <div class="card">
+          <div class="card__head">
+            <h3 class="card__title">Aktivitas terkini</h3>
+          </div>
+          <div class="card__body"><ul class="timeline" id="activity"></ul></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script src="assets/js/data.js"></script>
+<script src="assets/js/app.js"></script>
+<script>
+ERP.pages = ERP.pages || {};
+ERP.pages.home = function () {
+  var fmt = ERP.fmt, f = ERP.finance;
+
+  /* Sapaan mengikuti waktu perangkat */
+  var h = new Date().getHours();
+  var salam = h < 11 ? "Selamat pagi" : h < 15 ? "Selamat siang" : h < 19 ? "Selamat sore" : "Selamat malam";
+  ERP.$("#greeting").textContent = salam + ", " + ERP.company.user.name.split(" ")[0];
+
+  /* --- KPI --- */
+  var openSO   = ERP.salesOrders.filter(function (o) { return o.status === "Terbuka" || o.status === "Diproses"; });
+  var openSOv  = openSO.reduce(function (s, o) { return s + o.net; }, 0);
+  var openPOv  = ERP.purchaseOrders.filter(function (o) { return o.status !== "Diterima"; })
+                    .reduce(function (s, o) { return s + o.value; }, 0);
+  var stockVal = ERP.inventory.reduce(function (s, m) { return s + m.value; }, 0);
+  var rev = f.revenue, growth = ((rev[rev.length - 1] - rev[rev.length - 2]) / rev[rev.length - 2]) * 100;
+
+  var ytd = f.revenue.reduce(function (s, v) { return s + v; }, 0);
+
+  var kpis = [
+    { label: "Pendapatan bulan berjalan", value: fmt.idrShort(rev[rev.length - 1] * 1e9), delta: growth, spark: rev,
+      note: "Kumulatif tujuh bulan " + fmt.idrShort(ytd * 1e9) },
+    { label: "Pesanan penjualan terbuka", value: fmt.num(openSO.length), unit: "dok", delta: 4.2, spark: f.orderIntake,
+      note: "Senilai " + fmt.idrShort(openSOv) },
+    { label: "Komitmen pengadaan", value: fmt.idrShort(openPOv), delta: -2.8, spark: f.cost,
+      note: "Belum diterima dari pemasok" },
+    { label: "Posisi kas", value: fmt.idrShort(f.cashPosition), delta: f.cashDelta, spark: [26.1, 28.4, 27.9, 30.2, 31.8, 32.6, 34.8],
+      note: "Saldo bank operasional" }
+  ];
+
+  ERP.$("#kpis").innerHTML = kpis.map(function (k) {
+    var up = k.delta >= 0;
+    return '<div class="kpi">' +
+      '<div class="kpi__label">' + ERP.esc(k.label) + '</div>' +
+      '<div class="kpi__value">' + k.value + (k.unit ? '<span class="kpi__unit">' + k.unit + '</span>' : '') + '</div>' +
+      '<div class="kpi__foot">' +
+        '<span class="delta ' + (up ? 'delta--up' : 'delta--down') + '">' + (up ? '▲' : '▼') + ' ' +
+          fmt.pct(Math.abs(k.delta)) + '<span class="delta__note">vs bulan lalu</span></span>' +
+        ERP.charts.sparkline(k.spark) +
+      '</div>' +
+      '<div class="kpi__note">' + ERP.esc(k.note) + '</div></div>';
+  }).join("");
+
+  /* --- Tiles --- */
+  var lowStock = ERP.inventory.filter(function (m) { return m.stock < m.reorder; }).length;
+  var tiles = [
+    { icon: "cart",    name: "Pesanan Penjualan", sub: "Kelola & pantau SO", metric: openSO.length, unit: "terbuka", href: "sales-orders.html" },
+    { icon: "truck",   name: "Pesanan Pembelian", sub: "Pengadaan & penerimaan", metric: ERP.purchaseOrders.filter(function (o) { return o.status !== "Diterima"; }).length, unit: "berjalan", href: "purchase-orders.html" },
+    { icon: "box",     name: "Persediaan",        sub: "Stok lintas pabrik", metric: lowStock, unit: "di bawah ROP", href: "inventory.html" },
+    { icon: "users",   name: "Mitra Bisnis",      sub: "Pelanggan & pemasok", metric: ERP.partners.length, unit: "mitra", href: "business-partners.html" },
+    { icon: "chart",   name: "Ikhtisar Keuangan", sub: "Pendapatan, piutang, kas", metric: fmt.pct(((rev[6] - f.cost[6]) / rev[6]) * 100, 0), unit: "marjin", href: "finance.html" },
+    { icon: "doc",     name: "Persetujuan",       sub: "Antrean tugas Anda", metric: ERP.approvals.length, unit: "menunggu", href: "#approvals" }
+  ];
+
+  ERP.$("#tiles").innerHTML = tiles.map(function (t) {
+    return '<a class="tile" href="' + t.href + '">' +
+      '<div class="tile__top"><span class="tile__icon">' + ERP.icon(t.icon, 18) + '</span></div>' +
+      '<div><div class="tile__name">' + ERP.esc(t.name) + '</div><div class="tile__sub">' + ERP.esc(t.sub) + '</div></div>' +
+      '<div class="tile__metric">' + t.metric + '<small>' + ERP.esc(t.unit) + '</small></div></a>';
+  }).join("");
+
+  /* --- Grafik pendapatan vs biaya --- */
+  ERP.$("#chart-revenue").innerHTML = ERP.charts.groupedBars(f.months, f.revenue, f.cost, "Pendapatan", "Biaya");
+  ERP.$("#margin-now").textContent = fmt.pct(((rev[6] - f.cost[6]) / rev[6]) * 100);
+
+  /* --- Persetujuan --- */
+  var total = ERP.approvals.reduce(function (s, a) { return s + a.amount; }, 0);
+  ERP.$("#approval-sub").textContent = ERP.approvals.length + " dokumen · " + fmt.idrShort(total);
+  ERP.$("#approvals").innerHTML = ERP.approvals.map(function (a) {
+    return '<li><div class="stacklist__main">' +
+      '<div class="stacklist__title">' + ERP.esc(a.title) + '</div>' +
+      '<div class="stacklist__meta">' + ERP.esc(a.id + " · " + a.requester + " · " + a.age) + '</div>' +
+      '</div><span class="stacklist__value">' + fmt.idrShort(a.amount) + '</span></li>';
+  }).join("");
+
+  /* --- Pesanan terbaru --- */
+  var recent = ERP.salesOrders.slice().sort(function (a, b) { return a.date < b.date ? 1 : -1; }).slice(0, 5);
+  ERP.$("#recent-orders").innerHTML = recent.map(function (o) {
+    return '<li><div class="stacklist__main">' +
+      '<div class="stacklist__title">' + ERP.esc(o.customer) + "</div>" +
+      '<div class="stacklist__meta">' + ERP.esc(o.id) + " · " + fmt.date(o.date) + " · " + ERP.esc(o.channel) + "</div>" +
+      '</div>' + ERP.badge(o.status) +
+      '<span class="stacklist__value">' + fmt.idrShort(o.net) + "</span></li>";
+  }).join("");
+
+  /* --- Aktivitas --- */
+  ERP.$("#activity").innerHTML = ERP.activity.map(function (a, i) {
+    return '<li class="' + (i === 0 ? "is-current" : i < 4 ? "is-done" : "") + '">' +
+      '<div class="timeline__title">' + ERP.esc(a.text) + '</div>' +
+      '<div class="timeline__meta">' + ERP.esc(a.time + " · " + a.meta) + '</div></li>';
+  }).join("");
+
+  ERP.$$("[data-demo]").forEach(function (b) {
+    b.addEventListener("click", function () { ERP.toast("Fitur ini belum aktif pada data contoh."); });
+  });
+};
+</script>
+</body>
+</html>

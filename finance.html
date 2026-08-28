@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ikhtisar Keuangan · Nusantara ERP</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230a6ed1'/><text x='16' y='22' font-size='17' font-family='sans-serif' font-weight='700' fill='white' text-anchor='middle'>N</text></svg>">
+<link rel="stylesheet" href="assets/css/erp.css">
+</head>
+<body data-page="finance">
+
+<div class="page">
+  <nav class="breadcrumb" aria-label="Remah roti">
+    <a href="index.html">Beranda</a><span class="sep">/</span>
+    <span>Keuangan</span><span class="sep">/</span>
+    <span>Ikhtisar</span>
+  </nav>
+
+  <div class="page__head">
+    <div>
+      <h1 class="page__title">Ikhtisar Keuangan</h1>
+      <p class="page__desc">Kinerja pendapatan, struktur biaya, umur piutang, dan posisi kas periode berjalan.</p>
+    </div>
+    <div class="page__actions">
+      <select class="select" id="period" aria-label="Pilih periode">
+        <option>Tahun berjalan 2024</option>
+        <option>Kuartal berjalan</option>
+        <option>Bulan berjalan</option>
+      </select>
+      <button class="btn btn--primary" type="button" data-demo>Ekspor laporan</button>
+    </div>
+  </div>
+
+  <div class="grid grid--kpi" id="kpis"></div>
+
+  <section class="section">
+    <div class="grid grid--split">
+      <div class="card">
+        <div class="card__head">
+          <div>
+            <h3 class="card__title">Pendapatan dan biaya</h3>
+            <p class="card__sub">Tujuh bulan terakhir · miliar IDR</p>
+          </div>
+          <div class="u-flex" style="gap:14px">
+            <span class="u-flex" style="gap:6px;font-size:12.5px;color:var(--ink-50)"><span style="width:10px;height:10px;border-radius:3px;background:var(--brand-70)"></span>Pendapatan</span>
+            <span class="u-flex" style="gap:6px;font-size:12.5px;color:var(--ink-50)"><span style="width:10px;height:10px;border-radius:3px;background:var(--brand-30)"></span>Biaya</span>
+          </div>
+        </div>
+        <div class="card__body" id="chart-rev"></div>
+      </div>
+
+      <div class="card">
+        <div class="card__head">
+          <div>
+            <h3 class="card__title">Struktur biaya</h3>
+            <p class="card__sub">Distribusi per pusat biaya</p>
+          </div>
+        </div>
+        <div class="card__body" id="chart-cost"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="grid grid--split">
+      <div class="card">
+        <div class="card__head">
+          <div>
+            <h3 class="card__title">Penerimaan pesanan</h3>
+            <p class="card__sub">Nilai pesanan masuk · miliar IDR</p>
+          </div>
+        </div>
+        <div class="card__body" id="chart-intake"></div>
+      </div>
+
+      <div class="card">
+        <div class="card__head">
+          <div>
+            <h3 class="card__title">Umur piutang</h3>
+            <p class="card__sub" id="ar-sub"></p>
+          </div>
+        </div>
+        <div class="card__body" id="ar-aging"></div>
+        <div class="card__foot">
+          <span>Piutang jatuh tempo &gt; 60 hari <strong id="ar-risk"></strong></span>
+          <a href="business-partners.html">Tinjau mitra →</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script src="assets/js/data.js"></script>
+<script src="assets/js/app.js"></script>
+<script>
+ERP.pages = ERP.pages || {};
+ERP.pages.finance = function () {
+  var fmt = ERP.fmt, f = ERP.finance;
+  var last = f.revenue.length - 1;
+  var margin = ((f.revenue[last] - f.cost[last]) / f.revenue[last]) * 100;
+  var prevMargin = ((f.revenue[last - 1] - f.cost[last - 1]) / f.revenue[last - 1]) * 100;
+  var ytdRev = f.revenue.reduce(function (s, v) { return s + v; }, 0);
+  var arTotal = f.arAging.reduce(function (s, a) { return s + a.value; }, 0);
+
+  var kpis = [
+    { label: "Pendapatan kumulatif", value: fmt.idrShort(ytdRev * 1e9), delta: 12.6, qual: "vs periode lalu",
+      note: "Periode " + f.months[0] + " \u2013 " + f.months[last] + " 2024", spark: f.revenue },
+    { label: "Marjin kotor", value: fmt.pct(margin), delta: margin - prevMargin, qual: "poin",
+      note: "Biaya bulan berjalan " + fmt.idrShort(f.cost[last] * 1e9),
+      spark: f.revenue.map(function (r, i) { return ((r - f.cost[i]) / r) * 100; }) },
+    { label: "Piutang usaha", value: fmt.idrShort(arTotal * 1e6), delta: -3.1, qual: "vs bulan lalu",
+      note: "Rata-rata umur 38 hari", spark: [34.2, 33.1, 32.8, 33.9, 32.4, 32.0, 31.7] },
+    { label: "Posisi kas", value: fmt.idrShort(f.cashPosition), delta: f.cashDelta, qual: "vs bulan lalu",
+      note: "Saldo bank operasional", spark: [26.1, 28.4, 27.9, 30.2, 31.8, 32.6, 34.8] }
+  ];
+  ERP.$("#kpis").innerHTML = kpis.map(function (k) {
+    var up = k.delta >= 0;
+    return '<div class="kpi"><div class="kpi__label">' + k.label + '</div>' +
+      '<div class="kpi__value">' + k.value + '</div>' +
+      '<div class="kpi__foot"><span class="delta ' + (up ? "delta--up" : "delta--down") + '">' +
+        (up ? "▲" : "▼") + " " + fmt.pct(Math.abs(k.delta)) +
+        '<span class="delta__note">' + k.qual + "</span></span>" +
+        ERP.charts.sparkline(k.spark) + "</div>" +
+      '<div class="kpi__note">' + k.note + "</div></div>";
+  }).join("");
+
+  ERP.$("#chart-rev").innerHTML = ERP.charts.groupedBars(f.months, f.revenue, f.cost, "Pendapatan", "Biaya");
+  ERP.$("#chart-intake").innerHTML = ERP.charts.lineArea(f.months, f.orderIntake, "miliar IDR");
+
+  var ccTotal = f.costCenters.reduce(function (s, c) { return s + c.value; }, 0);
+  ERP.$("#chart-cost").innerHTML = ERP.charts.donut(f.costCenters, "Total biaya", fmt.idrShort(ccTotal * 1e6).replace("Rp ", ""));
+
+  ERP.$("#ar-sub").textContent = "Total " + fmt.idrShort(arTotal * 1e6) + " di seluruh pelanggan";
+  ERP.$("#ar-aging").innerHTML = ERP.charts.hbars(f.arAging, function (v) { return fmt.idrShort(v * 1e6); });
+
+  var risk = f.arAging.slice(3).reduce(function (s, a) { return s + a.value; }, 0);
+  ERP.$("#ar-risk").textContent = fmt.idrShort(risk * 1e6) + " (" + fmt.pct((risk / arTotal) * 100) + ")";
+
+  ERP.$("#period").addEventListener("change", function () {
+    ERP.toast("Pemilihan periode belum aktif pada data contoh.");
+  });
+  ERP.$$("[data-demo]").forEach(function (b) {
+    b.addEventListener("click", function () { ERP.toast("Fitur ini belum aktif pada data contoh."); });
+  });
+};
+</script>
+</body>
+</html>

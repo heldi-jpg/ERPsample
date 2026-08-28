@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mitra Bisnis · Nusantara ERP</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230a6ed1'/><text x='16' y='22' font-size='17' font-family='sans-serif' font-weight='700' fill='white' text-anchor='middle'>N</text></svg>">
+<link rel="stylesheet" href="assets/css/erp.css">
+</head>
+<body data-page="business-partners">
+
+<div class="page">
+  <nav class="breadcrumb" aria-label="Remah roti">
+    <a href="index.html">Beranda</a><span class="sep">/</span>
+    <span>Penjualan &amp; Distribusi</span><span class="sep">/</span>
+    <span>Mitra Bisnis</span>
+  </nav>
+
+  <div class="page__head">
+    <div>
+      <h1 class="page__title">Mitra Bisnis</h1>
+      <p class="page__desc">Data induk pelanggan dan pemasok beserta batas kredit serta eksposur berjalan.</p>
+    </div>
+    <div class="page__actions">
+      <button class="btn" type="button" data-demo>Tinjau batas kredit</button>
+      <button class="btn btn--primary" type="button" data-demo>Mitra baru</button>
+    </div>
+  </div>
+
+  <div class="grid grid--kpi" id="kpis" style="margin-bottom:20px"></div>
+  <div id="list"></div>
+</div>
+
+<script src="assets/js/data.js"></script>
+<script src="assets/js/app.js"></script>
+<script>
+ERP.pages = ERP.pages || {};
+ERP.pages["business-partners"] = function () {
+  var fmt = ERP.fmt, rows = ERP.partners;
+
+  var customers = rows.filter(function (p) { return p.type === "Pelanggan"; });
+  var suppliers = rows.filter(function (p) { return p.type === "Pemasok"; });
+  var exposure  = customers.reduce(function (s, p) { return s + p.exposure; }, 0);
+  var limit     = customers.reduce(function (s, p) { return s + p.limit; }, 0);
+  var atRisk    = rows.filter(function (p) { return p.exposure / p.limit > 0.85; });
+
+  var kpis = [
+    { label: "Pelanggan aktif", value: String(customers.length), foot: "dari " + rows.length + " mitra terdaftar" },
+    { label: "Pemasok terdaftar", value: String(suppliers.length), foot: "lintas 6 kategori" },
+    { label: "Eksposur piutang", value: fmt.idrShort(exposure), foot: "dari batas " + fmt.idrShort(limit) },
+    { label: "Mendekati batas", value: String(atRisk.length), foot: "pemanfaatan di atas 85%" }
+  ];
+  ERP.$("#kpis").innerHTML = kpis.map(function (k) {
+    return '<div class="kpi"><div class="kpi__label">' + k.label + '</div>' +
+      '<div class="kpi__value">' + k.value + '</div>' +
+      '<div class="kpi__note">' + k.foot + '</div></div>';
+  }).join("");
+
+  function detail(p) {
+    var use = (p.exposure / p.limit) * 100;
+    var docs = p.type === "Pelanggan"
+      ? ERP.salesOrders.filter(function (o) { return o.customer === p.name; })
+          .map(function (o) { return { id: o.id, date: o.date, value: o.net, status: o.status }; })
+      : ERP.purchaseOrders.filter(function (o) { return o.supplier === p.name; })
+          .map(function (o) { return { id: o.id, date: o.date, value: o.value, status: o.status }; });
+
+    var docRows = docs.length
+      ? docs.slice(0, 6).map(function (d) {
+          return '<tr><td class="id">' + d.id + "</td><td>" + fmt.date(d.date) + "</td>" +
+                 "<td>" + ERP.badge(d.status) + '</td><td class="num strong">' + fmt.idrShort(d.value) + "</td></tr>";
+        }).join("")
+      : '<tr><td colspan="4" class="muted">Belum ada dokumen pada periode ini.</td></tr>';
+
+    return {
+      eyebrow: p.type === "Pelanggan" ? "Data induk pelanggan" : "Data induk pemasok",
+      title: p.name,
+      sub: ERP.esc(p.id) + " · " + ERP.badge(p.status),
+      body:
+        '<dl class="deflist">' +
+          "<dt>Nomor mitra</dt><dd>" + ERP.esc(p.id) + "</dd>" +
+          "<dt>Peran</dt><dd>" + ERP.esc(p.type) + "</dd>" +
+          "<dt>Segmen</dt><dd>" + ERP.esc(p.segment) + "</dd>" +
+          "<dt>Kota</dt><dd>" + ERP.esc(p.city) + "</dd>" +
+          "<dt>Mitra sejak</dt><dd>" + p.since + "</dd>" +
+          "<dt>Syarat bayar</dt><dd>" + ERP.esc(p.terms) + "</dd>" +
+          "<dt>Peringkat risiko</dt><dd>" + ERP.esc(p.rating) + "</dd>" +
+          "<dt>Batas kredit</dt><dd>" + fmt.idr(p.limit) + "</dd>" +
+        "</dl>" +
+        '<div class="subhead">Pemanfaatan batas kredit</div>' +
+        '<div class="u-flex" style="gap:12px">' + ERP.bar(use, use > 90 ? "bad" : use > 75 ? "warn" : "good") +
+          '<span class="u-num" style="font-weight:700">' + fmt.pct(use, 0) + "</span></div>" +
+        '<p class="u-muted" style="margin-top:8px;font-size:13px">Terpakai ' + fmt.idr(p.exposure) +
+          " dari " + fmt.idr(p.limit) + ".</p>" +
+        '<div class="subhead">Dokumen terkait</div>' +
+        '<table class="table"><thead><tr><th>Dokumen</th><th>Tanggal</th><th>Status</th><th style="text-align:right">Nilai</th></tr></thead>' +
+        "<tbody>" + docRows + "</tbody></table>"
+    };
+  }
+
+  new ERP.ListView("#list", {
+    rows: rows,
+    unit: "mitra",
+    pageSize: 10,
+    defaultSort: "name",
+    defaultDir: "asc",
+    searchPlaceholder: "Cari nama, nomor, atau kota…",
+    searchKeys: ["id", "name", "type", "segment", "city", "status"],
+    filters: [
+      { label: "Semua", value: "all" },
+      { label: "Pelanggan", value: "cust", test: function (p) { return p.type === "Pelanggan"; } },
+      { label: "Pemasok", value: "supp", test: function (p) { return p.type === "Pemasok"; } },
+      { label: "Perlu perhatian", value: "risk", test: function (p) { return p.status !== "Aktif" || p.exposure / p.limit > 0.85; } }
+    ],
+    columns: [
+      { label: "Nomor", key: "id", render: function (p) { return '<span class="id">' + p.id + "</span>"; } },
+      { label: "Nama mitra", key: "name", render: function (p) {
+          return '<div class="strong">' + ERP.esc(p.name) + "</div>" +
+                 '<div class="muted" style="font-size:12px">' + ERP.esc(p.city + " · sejak " + p.since) + "</div>"; } },
+      { label: "Peran", key: "type" },
+      { label: "Segmen", key: "segment" },
+      { label: "Syarat", key: "terms" },
+      { label: "Status", key: "status", render: function (p) { return ERP.badge(p.status); } },
+      { label: "Pemakaian kredit", key: "exposure", align: "right", render: function (p) {
+          var use = (p.exposure / p.limit) * 100;
+          return '<div class="stockcell">' + ERP.bar(use, use > 90 ? "bad" : use > 75 ? "warn" : "good") +
+                 '<span class="u-num">' + fmt.pct(use, 0) + "</span></div>"; } },
+      { label: "Eksposur", key: "exposure", sortKey: "exposure", align: "right", render: function (p) {
+          return '<span class="strong">' + fmt.idrShort(p.exposure) + "</span>"; } }
+    ],
+    detail: detail
+  });
+
+  ERP.$$("[data-demo]").forEach(function (b) {
+    b.addEventListener("click", function () { ERP.toast("Fitur ini belum aktif pada data contoh."); });
+  });
+};
+</script>
+</body>
+</html>
